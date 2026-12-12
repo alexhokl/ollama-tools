@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"net/url"
 	"os/exec"
+	"strings"
 
 	"github.com/alexhokl/helper/cli"
 	"github.com/alexhokl/helper/iohelper"
@@ -97,10 +99,22 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	for _, toolCall := range toolCalls {
-		fmt.Printf("%s/%s\n", toolCall.Function.Name, toolCall.Function.Arguments["city"])
+	// Only call tools defined in the tools definition file; the tool name is
+	// the host to query, so the model must not be able to choose another one.
+	definedTools := make(map[string]bool, len(tools))
+	for _, tool := range tools {
+		definedTools[tool.Function.Name] = true
+	}
 
-		byteOutput, err := exec.Command("curl", fmt.Sprintf("%s/%s", toolCall.Function.Name, toolCall.Function.Arguments["city"])).Output()
+	for _, toolCall := range toolCalls {
+		toolURL, err := buildToolURL(definedTools, toolCall)
+		if err != nil {
+			return err
+		}
+		fmt.Println(toolURL)
+
+		// "--" stops curl reading the URL as an option.
+		byteOutput, err := exec.Command("curl", "--", toolURL).Output() // #nosec G204 -- fixed curl binary; host is a defined tool name and city is path-escaped by buildToolURL
 		if err != nil {
 			return fmt.Errorf("unable to execute tool call %w", err)
 		}
@@ -108,4 +122,19 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// buildToolURL returns the URL for a tool call, "<tool name>/<city>". It
+// rejects tool names not in definedTools and a missing or non-string city,
+// and path-escapes the city so it cannot add path segments or a query.
+func buildToolURL(definedTools map[string]bool, toolCall api.ToolCall) (string, error) {
+	name := toolCall.Function.Name
+	if !definedTools[name] {
+		return "", fmt.Errorf("model called undefined tool [%s]", name)
+	}
+	city, ok := toolCall.Function.Arguments["city"].(string)
+	if !ok || strings.TrimSpace(city) == "" {
+		return "", fmt.Errorf("tool call [%s] has no city argument", name)
+	}
+	return fmt.Sprintf("%s/%s", name, url.PathEscape(city)), nil
 }
