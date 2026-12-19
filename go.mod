@@ -3,7 +3,7 @@ module github.com/alexhokl/ollama-tools
 go 1.27.5
 
 require (
-	github.com/alexhokl/helper v0.0.103
+	github.com/alexhokl/helper v0.0.104
 	github.com/goforj/godump v1.6.0
 	github.com/ollama/ollama v0.11.8
 	github.com/spf13/cobra v1.9.1
